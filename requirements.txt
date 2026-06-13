@@ -1,0 +1,17 @@
+# Dependencias para correr/compilar en una PC (Linux).
+#
+# Para PROBAR la app en la PC:
+#     pip install kivy
+#     python main.py
+#
+# Para COMPILAR el APK de Android:
+#     pip install buildozer cython
+#     buildozer -v android debug
+#
+# Opcional (sólo PC): preview visual de la primera página de PDFs.
+# En Android NO se usa (no compila con buildozer).
+#     pip install pymupdf
+
+kivy>=2.2.0
+buildozer>=1.5.0
+cython>=0.29
