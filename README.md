@@ -9,6 +9,20 @@ interfaz de *swipe* tipo Tinder.
 
 También hay botones **Conservar / Borrar** por si no querés usar gestos.
 
+## Funciones (v2.0)
+
+- **Filtro por tipo de archivo** (Imágenes, PDF, Documentos, Videos, Audio,
+  Comprimidos, Otros).
+- **Previsualización** del archivo en la tarjeta: imágenes directas y la
+  **primera página de los PDF** renderizada con el motor **nativo de Android**
+  (`PdfRenderer` vía pyjnius), en un hilo y con caché para que vaya fluido.
+- **Borrado inteligente**: borra de una sola vez todo lo que está 100%
+  repetido (con confirmación opcional).
+- **Papelera**: ver, **restaurar** (vuelve a su carpeta original) o **vaciar**.
+- **Configuración**: tema **claro/oscuro**, activar/desactivar preview,
+  calidad de preview (baja/media/alta) y confirmación del borrado inteligente.
+- **Animaciones** suaves al revisar (entrada con efecto y rotación al deslizar).
+
 ## ¿Cómo detecta los duplicados?
 
 Compara en cascada (de lo más rápido a lo más costoso), tal como se pidió:
@@ -31,8 +45,10 @@ contenido (ej.: `factura.pdf` y `copia_factura.pdf`).
 
 | Archivo           | Qué hace                                                        |
 |-------------------|----------------------------------------------------------------|
-| `dedup.py`        | Lógica de escaneo y detección (sin UI; se puede probar en PC). |
-| `main.py`         | App Kivy con la interfaz de swipe.                             |
+| `dedup.py`        | Lógica de detección + categorías + papelera (sin UI).          |
+| `appconfig.py`    | Configuración persistente (JSON) y temas claro/oscuro.         |
+| `preview.py`      | Render de la 1ª página de PDF (nativo Android / PyMuPDF en PC).|
+| `main.py`         | App Kivy: pantallas, swipe, animaciones, papelera, settings.   |
 | `buildozer.spec`  | Configuración para compilar el `.apk`.                         |
 | `requirements.txt`| Dependencias.                                                   |
 
@@ -91,9 +107,8 @@ Sin ese permiso no puede leer ni borrar archivos.
 
 ## Nota sobre el preview de PDFs
 
-El render visual de la primera página de un PDF usa **PyMuPDF**, que **no
-compila fácilmente con buildozer**, así que viene **desactivado** en Android.
-La **detección** de PDFs duplicados igual funciona (compara los bytes de la
-primera página); lo único que se ve distinto es que en la tarjeta aparece un
-ícono "PDF" en vez de la miniatura. En la PC, si instalás `pip install pymupdf`,
-sí se ve la miniatura.
+En **Android** la primera página del PDF se renderiza con el motor **nativo
+del sistema** (`android.graphics.pdf.PdfRenderer`, vía pyjnius): no necesita
+dependencias extra y es rápido. En **PC**, si querés ver el preview de PDF al
+probar con `python main.py`, instalá PyMuPDF (`pip install pymupdf`); si no
+está, se muestra un ícono "PDF" (la detección de duplicados funciona igual).

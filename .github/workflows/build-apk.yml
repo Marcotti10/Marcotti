@@ -10,6 +10,8 @@ on:
     paths:
       - "main.py"
       - "dedup.py"
+      - "appconfig.py"
+      - "preview.py"
       - "buildozer.spec"
       - ".github/workflows/build-apk.yml"
 

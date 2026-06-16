@@ -30,6 +30,64 @@ _FIRST_PAGE_BYTES = 256 * 1024  # 256 KB
 # Extensiones que tratamos como imágenes (para mostrar preview directo).
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".heif"}
 
+# Categorías de archivos para el filtro por tipo.
+CATEGORIES: Dict[str, set] = {
+    "Imágenes": set(IMAGE_EXTS) | {".tiff", ".svg"},
+    "PDF": {".pdf"},
+    "Documentos": {
+        ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt",
+        ".odt", ".ods", ".odp", ".rtf", ".csv", ".epub", ".md",
+    },
+    "Videos": {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".3gp", ".m4v"},
+    "Audio": {".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".wma", ".opus"},
+    "Comprimidos": {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz"},
+}
+# Orden de las categorías para mostrar en la UI ("Todos" + estas + "Otros").
+CATEGORY_ORDER: List[str] = list(CATEGORIES.keys()) + ["Otros"]
+
+
+def categorize(ext: str) -> str:
+    """Devuelve la categoría de una extensión (con el punto, en minúsculas)."""
+    ext = ext.lower()
+    for cat, exts in CATEGORIES.items():
+        if ext in exts:
+            return cat
+    return "Otros"
+
+
+def categories_to_exts(categories: Optional[Iterable[str]]) -> Optional[set]:
+    """Convierte una lista de categorías en el conjunto de extensiones permitidas.
+
+    Devuelve None si no hay filtro (todas las categorías o "Todos"), lo que
+    significa "aceptar cualquier extensión".
+    """
+    if not categories:
+        return None
+    cats = set(categories)
+    if "Todos" in cats:
+        return None
+    exts: set = set()
+    known = set()
+    for cat in CATEGORIES:
+        known |= CATEGORIES[cat]
+        if cat in cats:
+            exts |= CATEGORIES[cat]
+    # "Otros" = cualquier extensión que no esté en ninguna categoría conocida.
+    if "Otros" in cats:
+        exts.add("__OTROS__")  # marcador especial; ver _ext_allowed
+    return exts
+
+
+def _ext_allowed(ext: str, allowed: Optional[set]) -> bool:
+    if allowed is None:
+        return True
+    ext = ext.lower()
+    if ext in allowed:
+        return True
+    if "__OTROS__" in allowed and categorize(ext) == "Otros":
+        return True
+    return False
+
 
 @dataclass
 class FileInfo:
@@ -88,11 +146,13 @@ class DuplicateGroup:
 def iter_files(
     directories: Iterable[str],
     exclude_names: Optional[Iterable[str]] = None,
+    allowed_exts: Optional[set] = None,
 ) -> Iterable[FileInfo]:
     """Recorre recursivamente las carpetas y devuelve FileInfo por archivo.
 
     Ignora carpetas ocultas (que empiezan con '.') y los nombres en
-    `exclude_names` (por ejemplo, la papelera de la propia app).
+    `exclude_names` (por ejemplo, la papelera de la propia app). Si se pasa
+    `allowed_exts`, sólo devuelve archivos cuya extensión esté permitida.
     """
     exclude = set(exclude_names or [])
     seen_paths: set = set()
@@ -105,6 +165,8 @@ def iter_files(
             dirs[:] = [d for d in dirs if not d.startswith(".") and d not in exclude]
             for fname in files:
                 if fname.startswith("."):
+                    continue
+                if not _ext_allowed(os.path.splitext(fname)[1], allowed_exts):
                     continue
                 path = os.path.realpath(os.path.join(root, fname))
                 if path in seen_paths:
@@ -188,17 +250,19 @@ def find_duplicates(
     directories: Iterable[str],
     exclude_names: Optional[Iterable[str]] = None,
     on_progress: Optional[Callable[[str], None]] = None,
+    allowed_exts: Optional[set] = None,
 ) -> List[DuplicateGroup]:
     """Devuelve los grupos de archivos duplicados encontrados.
 
     on_progress(mensaje) se llama (opcionalmente) para informar avance.
+    allowed_exts limita el escaneo a ciertas extensiones (ver categories_to_exts).
     """
 
     def log(msg: str) -> None:
         if on_progress:
             on_progress(msg)
 
-    files = list(iter_files(directories, exclude_names))
+    files = list(iter_files(directories, exclude_names, allowed_exts))
     log(f"Encontrados {len(files)} archivos. Analizando…")
 
     # Paso 1: agrupar por nombre (filtro rápido pedido por el usuario).
@@ -260,21 +324,128 @@ def find_duplicates(
 
 
 # --------------------------------------------------------------------------- #
-# Utilidades de borrado (mover a papelera, reversible)
+# Papelera reversible (mover, listar, restaurar, vaciar)
 # --------------------------------------------------------------------------- #
-def move_to_trash(path: str, trash_dir: str) -> str:
-    """Mueve un archivo a la papelera de la app (reversible). Devuelve destino."""
-    os.makedirs(trash_dir, exist_ok=True)
-    base = os.path.basename(path)
-    dest = os.path.join(trash_dir, base)
-    # Evitar pisar otro archivo con el mismo nombre.
+import json
+import shutil
+
+_MANIFEST_NAME = ".restore_manifest.json"
+
+
+def _manifest_path(trash_dir: str) -> str:
+    return os.path.join(trash_dir, _MANIFEST_NAME)
+
+
+def _load_manifest(trash_dir: str) -> Dict[str, str]:
+    try:
+        with open(_manifest_path(trash_dir), "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_manifest(trash_dir: str, data: Dict[str, str]) -> None:
+    try:
+        with open(_manifest_path(trash_dir), "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=0)
+    except OSError:
+        pass
+
+
+def _unique_dest(folder: str, base: str) -> str:
+    """Devuelve una ruta en `folder` con nombre `base` sin pisar nada."""
+    dest = os.path.join(folder, base)
     n = 1
     stem, ext = os.path.splitext(base)
     while os.path.exists(dest):
-        dest = os.path.join(trash_dir, f"{stem} ({n}){ext}")
+        dest = os.path.join(folder, f"{stem} ({n}){ext}")
         n += 1
-    os.replace(path, dest)
     return dest
+
+
+def move_to_trash(path: str, trash_dir: str) -> str:
+    """Mueve un archivo a la papelera (reversible). Recuerda su ruta original."""
+    os.makedirs(trash_dir, exist_ok=True)
+    dest = _unique_dest(trash_dir, os.path.basename(path))
+    os.replace(path, dest)
+    manifest = _load_manifest(trash_dir)
+    manifest[os.path.basename(dest)] = path  # nombre en papelera -> ruta original
+    _save_manifest(trash_dir, manifest)
+    return dest
+
+
+@dataclass
+class TrashItem:
+    path: str            # ruta actual dentro de la papelera
+    original: str        # ruta original (para restaurar)
+    size: int
+    mtime: float
+
+    @property
+    def name(self) -> str:
+        return os.path.basename(self.path)
+
+    @property
+    def ext(self) -> str:
+        return os.path.splitext(self.path)[1].lower()
+
+    @property
+    def is_image(self) -> bool:
+        return self.ext in IMAGE_EXTS
+
+    @property
+    def is_pdf(self) -> bool:
+        return self.ext == ".pdf"
+
+
+def list_trash(trash_dir: str) -> List[TrashItem]:
+    """Lista los archivos que hay en la papelera."""
+    if not os.path.isdir(trash_dir):
+        return []
+    manifest = _load_manifest(trash_dir)
+    items: List[TrashItem] = []
+    for fname in os.listdir(trash_dir):
+        if fname == _MANIFEST_NAME:
+            continue
+        p = os.path.join(trash_dir, fname)
+        if not os.path.isfile(p):
+            continue
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        items.append(
+            TrashItem(
+                path=p,
+                original=manifest.get(fname, ""),
+                size=st.st_size,
+                mtime=st.st_mtime,
+            )
+        )
+    items.sort(key=lambda it: it.mtime, reverse=True)
+    return items
+
+
+def restore_from_trash(trash_path: str, trash_dir: str) -> str:
+    """Devuelve el archivo a su ubicación original. Devuelve la ruta restaurada."""
+    manifest = _load_manifest(trash_dir)
+    fname = os.path.basename(trash_path)
+    original = manifest.get(fname, "")
+    if not original:
+        # Sin ruta original conocida: lo dejamos donde estaba el escaneo (Descargas).
+        original = os.path.join(os.path.dirname(trash_dir), fname)
+    os.makedirs(os.path.dirname(original), exist_ok=True)
+    dest = _unique_dest(os.path.dirname(original), os.path.basename(original))
+    os.replace(trash_path, dest)
+    manifest.pop(fname, None)
+    _save_manifest(trash_dir, manifest)
+    return dest
+
+
+def empty_trash(trash_dir: str) -> None:
+    """Borra definitivamente todo lo que hay en la papelera."""
+    if os.path.isdir(trash_dir):
+        shutil.rmtree(trash_dir, ignore_errors=True)
 
 
 def human_size(n: int) -> str:

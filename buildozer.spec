@@ -16,7 +16,7 @@ source.include_exts = py,png,jpg,jpeg,kv,atlas,ttf
 # Archivo principal.
 # (buildozer toma main.py por defecto)
 
-version = 1.0
+version = 2.0
 
 # Dependencias de Python.
 # NOTA: PyMuPDF (fitz) NO se incluye porque no compila fácilmente con
