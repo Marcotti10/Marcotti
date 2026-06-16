@@ -38,8 +38,9 @@ android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,MANAGE_EXTERN
 android.api = 34
 android.minapi = 24
 
-# Arquitecturas (la mayoría de los celulares modernos son arm64-v8a).
-android.archs = arm64-v8a, armeabi-v7a
+# Arquitecturas. arm64-v8a cubre prácticamente todos los celulares
+# modernos (últimos ~8 años). Compilar una sola arch es más rápido.
+android.archs = arm64-v8a
 
 # Acepta automáticamente las licencias del SDK al compilar.
 android.accept_sdk_license = True

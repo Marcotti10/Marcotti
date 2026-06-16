@@ -1,0 +1,56 @@
+name: Compilar APK
+
+# Se puede ejecutar a mano desde la pestaña "Actions" de GitHub,
+# y también corre solo cada vez que se pushea a la rama de desarrollo.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude/mobile-duplicate-detector-wam8pq
+    paths:
+      - "main.py"
+      - "dedup.py"
+      - "buildozer.spec"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: write   # necesario para publicar el APK en un Release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Compilar el APK con Buildozer
+        uses: ArtemSBulgakov/buildozer-action@v1
+        id: buildozer
+        with:
+          command: buildozer android debug
+          buildozer_version: stable
+
+      - name: Guardar el APK como artefacto (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: marcotti-duplicados-apk
+          path: ${{ steps.buildozer.outputs.filename }}
+
+      - name: Publicar el APK en un Release (descarga directa)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-build-${{ github.run_number }}
+          name: Marcotti Duplicados - APK (build ${{ github.run_number }})
+          body: |
+            APK de la app **Marcotti Duplicados** listo para instalar.
+
+            **Cómo instalar en el celular:**
+            1. Abrí este Release desde el navegador del celu.
+            2. Descargá el archivo `.apk` de abajo (en "Assets").
+            3. Abrilo. Si Android te avisa, permití "instalar apps de
+               orígenes desconocidos" para tu navegador.
+            4. La primera vez la app te va a pedir el permiso de
+               "Acceso a todos los archivos": activalo y volvé a la app.
+          files: ${{ steps.buildozer.outputs.filename }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
