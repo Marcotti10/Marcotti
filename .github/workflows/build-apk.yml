@@ -1,27 +1,27 @@
 name: Compilar APK
 
-# Se puede ejecutar a mano desde la pestaña "Actions" de GitHub,
-# y también corre solo cada vez que se pushea a la rama de desarrollo.
+# Compila las dos apps (Duplicados y Fotos) y publica cada APK en su Release.
 on:
   workflow_dispatch:
   push:
     branches:
       - claude/mobile-duplicate-detector-wam8pq
-    paths:
-      - "main.py"
-      - "dedup.py"
-      - "appconfig.py"
-      - "preview.py"
-      - "buildozer.spec"
-      - ".github/workflows/build-apk.yml"
 
 permissions:
-  contents: write   # necesario para publicar el APK en un Release
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: "."
+            appname: "Duplicados"
+          - dir: "fotos"
+            appname: "Fotos"
     steps:
       - name: Descargar el código
         uses: actions/checkout@v4
@@ -50,40 +50,40 @@ jobs:
           python -m pip install --upgrade pip
           pip install "cython<3.0" buildozer
 
-      - name: Compilar el APK (debug)
+      - name: Compilar el APK (${{ matrix.appname }})
+        working-directory: ${{ matrix.dir }}
         run: |
           export PATH="$PATH:$HOME/.local/bin"
-          # accept_sdk_license=True en buildozer.spec evita los prompts.
           buildozer android debug
 
       - name: Ubicar el APK generado
         id: apk
+        working-directory: ${{ matrix.dir }}
         run: |
           APK=$(ls bin/*.apk | head -1)
-          echo "Encontrado: $APK"
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "Encontrado: ${{ matrix.dir }}/$APK"
+          echo "path=${{ matrix.dir }}/$APK" >> "$GITHUB_OUTPUT"
 
       - name: Guardar el APK como artefacto (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: marcotti-duplicados-apk
+          name: marcotti-${{ matrix.appname }}-apk
           path: ${{ steps.apk.outputs.path }}
 
       - name: Publicar el APK en un Release (descarga directa)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-build-${{ github.run_number }}
-          name: Marcotti Duplicados - APK (build ${{ github.run_number }})
+          tag_name: ${{ matrix.appname }}-build-${{ github.run_number }}
+          name: Marcotti ${{ matrix.appname }} - APK (build ${{ github.run_number }})
           body: |
-            APK de la app **Marcotti Duplicados** listo para instalar.
+            APK de **Marcotti ${{ matrix.appname }}** listo para instalar.
 
             **Cómo instalar en el celular:**
             1. Abrí este Release desde el navegador del celu.
             2. Descargá el archivo `.apk` de abajo (en "Assets").
-            3. Abrilo. Si Android te avisa, permití "instalar apps de
-               orígenes desconocidos" para tu navegador.
-            4. La primera vez la app te va a pedir el permiso de
-               "Acceso a todos los archivos": activalo y volvé a la app.
+            3. Abrilo y permití "instalar apps de orígenes desconocidos".
+            4. La primera vez la app pide el permiso de "Acceso a todos los
+               archivos": activalo y volvé a la app.
           files: ${{ steps.apk.outputs.path }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

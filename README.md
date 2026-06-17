@@ -1,3 +1,18 @@
+# Marcotti
+
+Este repo contiene **dos apps** Android (Kivy):
+
+1. **Marcotti Duplicados** (en la raíz) — busca archivos duplicados y los
+   revisás estilo Tinder. Ver abajo.
+2. **Marcotti Fotos** (carpeta [`fotos/`](fotos/)) — te muestra **todas tus
+   fotos y videos** de a uno para decidir cuáles borrar (no busca duplicados).
+   👉 derecha = conservar, 👈 izquierda = borrar. Ver [`fotos/README.md`](fotos/README.md).
+
+Ambas se compilan solas con GitHub Actions y publican su `.apk` en Releases
+(`Duplicados-build-<n>` y `Fotos-build-<n>`).
+
+---
+
 # Marcotti — Buscador de Duplicados (estilo Tinder)
 
 App para Android que busca **archivos duplicados** en tus carpetas de
